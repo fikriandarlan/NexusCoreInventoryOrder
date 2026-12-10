@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 "context"
@@ -76,6 +76,12 @@ logger.Warn("failed to seed default admin", "error", err)
 logger.Info("default admin account verified", "email", "admin@nexuscore.com")
 }
 
+if err := inventoryService.SeedDefaultCatalog(ctx); err != nil {
+logger.Warn("failed to seed default catalog", "error", err)
+} else {
+logger.Info("default inventory catalog verified")
+}
+
 authHandler := httphandler.NewAuthHandler(authService, validate)
 inventoryHandler := httphandler.NewInventoryHandler(inventoryService, validate)
 orderHandler := httphandler.NewOrderHandler(orderService, validate)
@@ -86,9 +92,8 @@ r.Use(middleware.RealIP)
 r.Use(middleware.Recoverer)
 r.Use(middleware.Timeout(30 * time.Second))
 
-// CORS untuk Frontend React + Vite
 r.Use(cors.Handler(cors.Options{
-AllowedOrigins:   []string{"http://localhost:5173", "http://127.0.0.1:5173"},
+AllowedOrigins:   []string{"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000", "http://127.0.0.1:3000"},
 AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"},
 ExposedHeaders:   []string{"X-Cache", "X-RateLimit-Remaining"},

@@ -1,7 +1,8 @@
-﻿package service
+package service
 
 import (
 "context"
+"errors"
 "fmt"
 "log/slog"
 "strings"
@@ -79,19 +80,16 @@ filter.CategoryID,
 filter.OnlyActive,
 )
 
-// 1. Cek di Redis Cache terlebih dahulu
 if cached, err := s.cache.GetProducts(ctx, cacheKey); err == nil {
 s.logger.Info("product list served from Redis cache", "cache_key", cacheKey)
 return cached, "HIT", nil
 }
 
-// 2. Cache Miss -> Ambil dari PostgreSQL
 products, err := s.repo.ListProducts(ctx, filter)
 if err != nil {
 return nil, "MISS", err
 }
 
-// 3. Simpan ke Redis untuk request berikutnya
 if err := s.cache.SetProducts(ctx, cacheKey, products, productCacheTTL); err != nil {
 s.logger.Warn("failed to write product list to Redis cache", "error", err)
 } else {
@@ -132,6 +130,88 @@ return err
 
 if err := s.cache.InvalidateAll(ctx); err != nil {
 s.logger.Warn("failed to invalidate product cache after delete", "error", err)
+}
+
+return nil
+}
+
+func (s *inventoryService) SeedDefaultCatalog(ctx context.Context) error {
+existingProducts, err := s.repo.ListProducts(ctx, domain.ProductFilter{})
+if err != nil {
+return fmt.Errorf("failed to check existing products: %w", err)
+}
+if len(existingProducts) > 0 {
+return nil
+}
+
+defaultCategories := []domain.CreateCategoryRequest{
+{Name: "Servers & Compute", Description: "Enterprise rack servers and high-performance compute nodes"},
+{Name: "Networking & Security", Description: "Managed switches, routers, and hardware firewalls"},
+}
+
+categoryMap := make(map[string]int)
+for _, catReq := range defaultCategories {
+cat, err := s.CreateCategory(ctx, catReq)
+if err != nil && !errors.Is(err, domain.ErrCategoryAlreadyExists) {
+return err
+}
+if cat != nil {
+categoryMap[cat.Name] = cat.ID
+}
+}
+
+if len(categoryMap) == 0 {
+cats, err := s.repo.ListCategories(ctx)
+if err != nil {
+return err
+}
+for _, c := range cats {
+categoryMap[c.Name] = c.ID
+}
+}
+
+serverCatID := categoryMap["Servers & Compute"]
+networkCatID := categoryMap["Networking & Security"]
+
+defaultProducts := []domain.CreateProductRequest{
+{
+CategoryID:  &serverCatID,
+SKU:         "SRV-DELL-R750",
+Name:        "Dell PowerEdge R750 Rack Server",
+Description: "2U Dual Intel Xeon Scalable Server, 128GB ECC DDR4, Dual Redundant PSU",
+Price:       45000000,
+Stock:       12,
+},
+{
+CategoryID:  &serverCatID,
+SKU:         "SRV-HPE-DL380",
+Name:        "HPE ProLiant DL380 Gen11",
+Description: "Enterprise 2U Server with NVMe Storage Bays and iLO 6 Management",
+Price:       52000000,
+Stock:       8,
+},
+{
+CategoryID:  &networkCatID,
+SKU:         "NET-CISCO-9200",
+Name:        "Cisco Catalyst 9200L 24-Port Switch",
+Description: "Enterprise Layer 3 Managed Gigabit Switch with 4x10G SFP+ Uplinks",
+Price:       18500000,
+Stock:       25,
+},
+{
+CategoryID:  &networkCatID,
+SKU:         "SEC-FORTI-100F",
+Name:        "FortiGate 100F Next-Gen Firewall",
+Description: "High-Throughput Hardware Firewall with SD-WAN and Threat Protection",
+Price:       24000000,
+Stock:       15,
+},
+}
+
+for _, prodReq := range defaultProducts {
+if _, err := s.CreateProduct(ctx, prodReq); err != nil && !errors.Is(err, domain.ErrSKUAlreadyExists) {
+return err
+}
 }
 
 return nil

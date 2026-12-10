@@ -1,4 +1,4 @@
-﻿package domain
+package domain
 
 import (
 "context"
@@ -91,4 +91,6 @@ GetProductByID(ctx context.Context, id uuid.UUID) (*Product, error)
 ListProducts(ctx context.Context, filter ProductFilter) ([]Product, string, error)
 UpdateProduct(ctx context.Context, id uuid.UUID, req UpdateProductRequest) (*Product, error)
 DeleteProduct(ctx context.Context, id uuid.UUID) error
+
+SeedDefaultCatalog(ctx context.Context) error
 }
