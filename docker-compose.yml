@@ -1,4 +1,4 @@
-﻿services:
+services:
   postgres:
     image: postgres:16-alpine
     container_name: nexuscore_postgres
@@ -32,6 +32,21 @@
       interval: 5s
       timeout: 5s
       retries: 5
+    networks:
+      - nexuscore_net
+
+  adminer:
+    image: adminer:latest
+    container_name: nexuscore_adminer
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+      ADMINER_DESIGN: nette
+    ports:
+      - "8081:8080"
     networks:
       - nexuscore_net
 
