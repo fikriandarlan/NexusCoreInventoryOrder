@@ -18,8 +18,19 @@ const STATUS_STYLES_LIGHT: Record<Order['status'], string> = {
   CANCELLED: 'bg-rose-50 text-rose-700 border-rose-300',
 };
 
+// Helper pemformat ribuan otomatis (contoh: 15000000 -> "15.000.000")
+function formatThousandsInput(raw: string): string {
+  const digitsOnly = raw.replace(/\D/g, '');
+  if (!digitsOnly) return '';
+  return Number(digitsOnly).toLocaleString('id-ID');
+}
+
+function parseThousandsToNumber(formatted: string): number {
+  const digitsOnly = formatted.replace(/\D/g, '');
+  return digitsOnly ? Number(digitsOnly) : 0;
+}
+
 export function App() {
-  // Theme State ('dark' | 'light')
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     const saved = localStorage.getItem('nexus_theme');
     return saved === 'light' ? 'light' : 'dark';
@@ -67,13 +78,13 @@ export function App() {
   const [orderNotes, setOrderNotes] = useState('');
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  // Admin Create Form State
+  // Admin Create Form State (Harga disimpan terformat ribuan)
   const [newCatName, setNewCatName] = useState('');
   const [newCatDesc, setNewCatDesc] = useState('');
   const [prodSku, setProdSku] = useState('');
   const [prodName, setProdName] = useState('');
   const [prodDesc, setProdDesc] = useState('');
-  const [prodPrice, setProdPrice] = useState<number | ''>(15000000);
+  const [prodPriceDisplay, setProdPriceDisplay] = useState<string>('15.000.000');
   const [prodStock, setProdStock] = useState<number | ''>(10);
   const [prodCatId, setProdCatId] = useState<number | ''>('');
   const [adminSearch, setAdminSearch] = useState('');
@@ -83,7 +94,7 @@ export function App() {
   const [editCatId, setEditCatId] = useState<number | ''>('');
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
-  const [editPrice, setEditPrice] = useState<number>(0);
+  const [editPriceDisplay, setEditPriceDisplay] = useState<string>('');
   const [editStock, setEditStock] = useState<number>(0);
   const [editIsActive, setEditIsActive] = useState<boolean>(true);
   const [editSubmitting, setEditSubmitting] = useState<boolean>(false);
@@ -307,6 +318,11 @@ export function App() {
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
+    const numericPrice = parseThousandsToNumber(prodPriceDisplay);
+    if (numericPrice <= 0) {
+      notify('err', 'Harga satuan harus lebih besar dari 0');
+      return;
+    }
     try {
       await apiRequest(
         '/products',
@@ -317,7 +333,7 @@ export function App() {
             sku: prodSku,
             name: prodName,
             description: prodDesc,
-            price: Number(prodPrice),
+            price: numericPrice,
             stock: Number(prodStock),
           }),
         },
@@ -326,6 +342,7 @@ export function App() {
       setProdSku('');
       setProdName('');
       setProdDesc('');
+      setProdPriceDisplay('15.000.000');
       notify('ok', 'Produk baru tersimpan & cache Redis di-invalidate.');
       fetchCatalog();
     } catch (err: unknown) {
@@ -338,7 +355,7 @@ export function App() {
     setEditCatId(product.category_id ?? '');
     setEditName(product.name);
     setEditDesc(product.description || '');
-    setEditPrice(product.price);
+    setEditPriceDisplay(product.price.toLocaleString('id-ID'));
     setEditStock(product.stock);
     setEditIsActive(product.is_active);
   };
@@ -346,6 +363,11 @@ export function App() {
   const handleUpdateProductSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token || !editingProduct) return;
+    const numericPrice = parseThousandsToNumber(editPriceDisplay);
+    if (numericPrice <= 0) {
+      notify('err', 'Harga satuan harus lebih besar dari 0');
+      return;
+    }
     setEditSubmitting(true);
     try {
       await apiRequest(
@@ -356,7 +378,7 @@ export function App() {
             category_id: editCatId === '' ? null : Number(editCatId),
             name: editName,
             description: editDesc,
-            price: Number(editPrice),
+            price: numericPrice,
             stock: Number(editStock),
             is_active: editIsActive,
           }),
@@ -428,7 +450,6 @@ export function App() {
   if (!token || !user) {
     return (
       <div className={`min-h-screen ${pageBg} grid grid-cols-1 lg:grid-cols-12 relative`}>
-        {/* Floating Theme Switcher */}
         <button
           type="button"
           onClick={toggleTheme}
@@ -442,7 +463,6 @@ export function App() {
           <span>{isDark ? '☀ Mode Terang' : '☾ Mode Gelap'}</span>
         </button>
 
-        {/* Panel Kiri: Informasi Sistem */}
         <div
           className={`hidden lg:flex lg:col-span-6 border-r p-12 flex-col justify-between ${
             isDark
@@ -507,7 +527,6 @@ export function App() {
           </div>
         </div>
 
-        {/* Panel Kanan: Form Login / Register */}
         <div className="lg:col-span-6 flex items-center justify-center p-6 sm:p-12">
           <div className={`w-full max-w-md border rounded-2xl p-8 shadow-xl ${cardBg}`}>
             <div className="mb-6">
@@ -657,13 +676,14 @@ export function App() {
 
   const cartTotal = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
   const cartTotalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const userInitial = (user.full_name || 'U').trim().charAt(0).toUpperCase();
 
   // =========================================================================
   // HALAMAN UTAMA (AUTHENTICATED WORKSPACE)
   // =========================================================================
   return (
     <div className={`min-h-screen ${pageBg} flex flex-col`}>
-      {/* Top Navbar Rapi & Terstruktur (3 Zona Sejajar) */}
+      {/* Top Navbar Rapi & Sejajar (3 Zona Presisi) */}
       <header
         className={`border-b backdrop-blur-md sticky top-0 z-20 transition-colors ${
           isDark
@@ -749,8 +769,8 @@ export function App() {
             )}
           </nav>
 
-          {/* Zona 3: Utilitas (Mode Gelap/Terang, Adminer, Profil, Logout) */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          {/* Zona 3: Utilitas & Profil User Sejajar Horizontal (h-9 seragam) */}
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleTheme}
@@ -779,28 +799,38 @@ export function App() {
               <span>Adminer DB</span>
             </a>
 
+            {/* Pill Profil User & Role Sejajar Horizontal */}
             <div
-              className={`hidden sm:flex items-center gap-2.5 pl-3 ml-0.5 border-l ${
-                isDark ? 'border-slate-800' : 'border-slate-200'
+              className={`hidden sm:inline-flex h-9 items-center gap-2 pl-1.5 pr-2.5 rounded-xl border ${
+                isDark
+                  ? 'bg-slate-950/90 border-slate-800'
+                  : 'bg-slate-50 border-slate-200'
               }`}
             >
-              <div className="text-right leading-tight">
-                <div className="text-xs font-semibold">{user.full_name}</div>
-                <span
-                  className={`inline-block mt-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold uppercase tracking-wider ${
-                    user.role === 'admin'
-                      ? 'bg-amber-500/15 text-amber-500 border border-amber-500/30'
-                      : 'bg-sky-500/15 text-sky-500 border border-sky-500/30'
-                  }`}
-                >
-                  {user.role}
-                </span>
-              </div>
+              <span
+                className={`w-6 h-6 rounded-lg flex items-center justify-center text-[11px] font-bold ${
+                  user.role === 'admin'
+                    ? 'bg-amber-500/20 text-amber-500'
+                    : 'bg-sky-500/20 text-sky-500'
+                }`}
+              >
+                {userInitial}
+              </span>
+              <span className="text-xs font-semibold whitespace-nowrap">{user.full_name}</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${
+                  user.role === 'admin'
+                    ? 'bg-amber-500/15 text-amber-500 border-amber-500/30'
+                    : 'bg-sky-500/15 text-sky-500 border-sky-500/30'
+                }`}
+              >
+                {user.role}
+              </span>
             </div>
 
             <button
               onClick={handleLogout}
-              className={`h-9 px-3 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+              className={`h-9 px-3 rounded-xl border text-xs font-semibold inline-flex items-center transition cursor-pointer ${
                 isDark
                   ? 'border-slate-700 text-slate-300 hover:bg-rose-500/15 hover:border-rose-500/40 hover:text-rose-300'
                   : 'border-slate-300 text-slate-700 hover:bg-rose-50 hover:border-rose-300 hover:text-rose-600'
@@ -836,7 +866,6 @@ export function App() {
         {/* =================================================================== */}
         {activeTab === 'catalog' && (
           <div className="space-y-6">
-            {/* Baris Ringkasan Metrik Sejajar 3 Kolom */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-stretch">
               <div className={`border rounded-2xl p-4 flex items-center justify-between ${cardBg}`}>
                 <div>
@@ -886,7 +915,6 @@ export function App() {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
-              {/* Kolom Kiri: Filter & Daftar Kartu Produk */}
               <div className="lg:col-span-2 space-y-5">
                 <div className={`border rounded-2xl p-4 space-y-4 ${cardBg}`}>
                   <div className="flex flex-col sm:flex-row gap-3">
@@ -926,7 +954,6 @@ export function App() {
                     </div>
                   </div>
 
-                  {/* Pill Filter Kategori */}
                   <div className="flex flex-wrap gap-2">
                     <button
                       onClick={() => {
@@ -1085,7 +1112,7 @@ export function App() {
                 )}
               </div>
 
-              {/* Kolom Kanan: Keranjang Checkout ACID */}
+              {/* Keranjang Checkout ACID */}
               <div className={`border rounded-2xl p-6 h-fit sticky top-24 shadow-lg ${cardBg}`}>
                 <div
                   className={`flex items-center justify-between pb-4 border-b ${
@@ -1322,7 +1349,6 @@ export function App() {
               )}
             </div>
 
-            {/* Modal Rincian Item Pesanan */}
             {selectedOrder && (
               <div className="fixed inset-0 bg-black/65 backdrop-blur-xs z-40 flex items-center justify-center p-4">
                 <div className={`border rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-5 ${cardBg}`}>
@@ -1400,7 +1426,6 @@ export function App() {
         {/* =================================================================== */}
         {activeTab === 'admin' && user.role === 'admin' && (
           <div className="space-y-8">
-            {/* Dua Kartu Form Sejajar Simetris Kiri & Kanan (items-stretch + flex-col justify-between) */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
               {/* Kolom Kiri: Tambah Kategori Baru */}
               <form
@@ -1449,7 +1474,6 @@ export function App() {
                     />
                   </div>
 
-                  {/* Ringkasan Kategori Terdaftar agar Panel Kiri & Kanan Seimbang */}
                   <div className={`p-3.5 rounded-xl border ${subCardBg}`}>
                     <div className={`text-xs font-semibold ${labelText} mb-2`}>
                       Kategori Aktif ({categories.length})
@@ -1566,14 +1590,24 @@ export function App() {
                       <label className={`block text-xs font-semibold ${labelText} mb-1.5`}>
                         Harga Satuan (IDR)
                       </label>
-                      <input
-                        type="number"
-                        required
-                        min={1}
-                        value={prodPrice}
-                        onChange={(e) => setProdPrice(e.target.value ? Number(e.target.value) : '')}
-                        className={`w-full px-3.5 py-2.5 rounded-xl border text-sm focus:outline-none ${inputStyle}`}
-                      />
+                      <div className="relative">
+                        <span
+                          className={`absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold ${mutedText}`}
+                        >
+                          Rp
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          required
+                          value={prodPriceDisplay}
+                          onChange={(e) =>
+                            setProdPriceDisplay(formatThousandsInput(e.target.value))
+                          }
+                          placeholder="100.000"
+                          className={`w-full pl-9 pr-3.5 py-2.5 rounded-xl border text-sm font-semibold focus:outline-none ${inputStyle}`}
+                        />
+                      </div>
                     </div>
                     <div>
                       <label className={`block text-xs font-semibold ${labelText} mb-1.5`}>
@@ -1602,7 +1636,7 @@ export function App() {
               </form>
             </div>
 
-            {/* Tabel Manajemen Produk Aktif (Dengan Kolom Presisi & Tombol Edit) */}
+            {/* Tabel Manajemen Produk Aktif */}
             <div className={`border rounded-2xl overflow-hidden ${cardBg}`}>
               <div
                 className={`p-5 border-b flex flex-wrap items-center justify-between gap-3 ${
@@ -1774,14 +1808,23 @@ export function App() {
                       <label className={`block text-xs font-semibold ${labelText} mb-1.5`}>
                         Harga Satuan (IDR)
                       </label>
-                      <input
-                        type="number"
-                        required
-                        min={1}
-                        value={editPrice}
-                        onChange={(e) => setEditPrice(Number(e.target.value))}
-                        className={`w-full px-3.5 py-2.5 rounded-xl border text-sm focus:outline-none ${inputStyle}`}
-                      />
+                      <div className="relative">
+                        <span
+                          className={`absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold ${mutedText}`}
+                        >
+                          Rp
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          required
+                          value={editPriceDisplay}
+                          onChange={(e) =>
+                            setEditPriceDisplay(formatThousandsInput(e.target.value))
+                          }
+                          className={`w-full pl-9 pr-3.5 py-2.5 rounded-xl border text-sm font-semibold focus:outline-none ${inputStyle}`}
+                        />
+                      </div>
                     </div>
                     <div>
                       <label className={`block text-xs font-semibold ${labelText} mb-1.5`}>
